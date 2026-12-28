@@ -1,0 +1,22 @@
+theme: jekyll-theme-cayman
+title: INFINITALAROSA · Horizon Daily
+description: AI 前沿、数码硬件、财经商业与效率工具每日精简雷达
+baseurl: "/Horizon"
+url: "https://infinitalarosa.github.io"
+
+markdown: kramdown
+future: true
+plugins:
+  - jekyll-feed
+feed:
+  path: feed.xml
+exclude:
+  - ".github"
+  - "node_modules"
+
+defaults:
+  - scope:
+      path: ""
+      type: "posts"
+    values:
+      layout: "default"
