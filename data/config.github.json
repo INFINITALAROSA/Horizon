@@ -1,18 +1,25 @@
 {
   "ai": {
-    "provider": "deepseek",
-    "model": "deepseek-v4-flash",
-    "base_url": "https://api.deepseek.com",
-    "api_key_env": "DEEPSEEK_API_KEY",
+    "models": [
+      {
+        "provider": "gemini",
+        "model": "gemini-3.8-flash",
+        "api_key_env": "GOOGLE_API_KEY"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-3.6-flash",
+        "api_key_env": "GOOGLE_API_KEY"
+      }
+    ],
     "temperature": 0.3,
     "max_tokens": 8192,
-    "throttle_sec": 1,
+    "throttle_sec": 1.0,
     "languages": [
-      "zh",
-      "en"
+      "zh"
     ],
-    "analysis_concurrency": 5,
-    "enrichment_concurrency": 5
+    "analysis_concurrency": 3,
+    "enrichment_concurrency": 3
   },
   "processing": {
     "profiles_dir": "profiles",
@@ -23,7 +30,7 @@
         "topic_dedup": true
       },
       "tech-blog": {
-        "threshold": 4.0,
+        "threshold": 5.5,
         "topic_dedup": false
       },
       "finance-news": {
@@ -32,37 +39,17 @@
       }
     }
   },
+  "display": {
+    "icon_style": "emoji"
+  },
+  "email": {
+    "enabled": false
+  },
   "sources": {
     "github": [
       {
-        "type": "user_events",
-        "username": "karpathy",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
-        "type": "repo_releases",
-        "owner": "vllm-project",
-        "repo": "vllm",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
-        "type": "repo_releases",
-        "owner": "sgl-project",
-        "repo": "sglang",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
-        "type": "repo_releases",
-        "owner": "triton-lang",
-        "repo": "triton",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
         "type": "trending",
+        "since": "daily",
         "enabled": true,
         "category": "github-trending",
         "profile": "tech-news"
@@ -71,7 +58,7 @@
     "hackernews": {
       "enabled": true,
       "fetch_top_stories": 30,
-      "min_score": 150,
+      "min_score": 120,
       "profile": "tech-news"
     },
     "rss": [
@@ -83,20 +70,55 @@
         "profile": "tech-news"
       },
       {
-        "name": "vLLM Blog",
-        "url": "https://vllm.ai/blog/rss.xml",
+        "name": "Google DeepMind Blog",
+        "url": "https://deepmind.google/blog/rss.xml",
         "enabled": true,
-        "category": "llm-inference",
-        "profile": "tech-blog",
+        "category": "ai-news",
+        "profile": "tech-news",
         "content_extractor": "trafilatura"
       },
       {
-        "name": "Sean Goedecke",
-        "url": "https://www.seangoedecke.com/rss.xml",
+        "name": "OpenAI News",
+        "url": "https://openai.com/news/rss.xml",
         "enabled": true,
-        "category": "software-engineering",
-        "profile": "tech-blog",
+        "category": "ai-news",
+        "profile": "tech-news",
         "content_extractor": "trafilatura"
+      },
+      {
+        "name": "SemiAnalysis",
+        "url": "https://newsletter.semianalysis.com/feed",
+        "enabled": true,
+        "category": "semiconductors",
+        "profile": "tech-blog"
+      },
+      {
+        "name": "The Verge",
+        "url": "https://www.theverge.com/rss/index.xml",
+        "enabled": true,
+        "category": "consumer-tech",
+        "profile": "tech-news"
+      },
+      {
+        "name": "MacRumors",
+        "url": "https://feeds.macrumors.com/MacRumors-All",
+        "enabled": true,
+        "category": "apple-mobile",
+        "profile": "tech-news"
+      },
+      {
+        "name": "GSMArena",
+        "url": "https://www.gsmarena.com/rss-news-reviews.php3",
+        "enabled": true,
+        "category": "smartphones",
+        "profile": "tech-news"
+      },
+      {
+        "name": "爱范儿 iFanr",
+        "url": "https://www.ifanr.com/feed",
+        "enabled": true,
+        "category": "consumer-tech",
+        "profile": "tech-news"
       },
       {
         "name": "CNBC Finance",
@@ -107,34 +129,42 @@
         "content_extractor": "trafilatura"
       },
       {
-        "name": "Semianalysis",
-        "url": "https://newsletter.semianalysis.com/feed",
+        "name": "CNBC Tech",
+        "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910",
         "enabled": true,
-        "category": "semiconductors",
-        "profile": "tech-news"
+        "category": "tech-business",
+        "profile": "finance-news",
+        "content_extractor": "trafilatura"
       },
       {
-        "name": "LWN.net",
-        "url": "https://lwn.net/headlines/full_text?key=${LWN_KEY}",
+        "name": "少数派 SSPAI",
+        "url": "https://sspai.com/feed",
         "enabled": true,
-        "category": "linux-kernel",
-        "profile": "tech-news"
+        "category": "productivity",
+        "profile": "tech-blog"
+      },
+      {
+        "name": "阮一峰网络日志",
+        "url": "https://www.ruanyifeng.com/blog/atom.xml",
+        "enabled": true,
+        "category": "indie-dev",
+        "profile": "tech-blog"
       }
     ],
     "reddit": {
       "enabled": true,
       "subreddits": [
         {
-          "subreddit": "MachineLearning",
+          "subreddit": "LocalLLaMA",
           "enabled": true,
           "sort": "hot",
           "time_filter": "day",
-          "fetch_limit": 10,
+          "fetch_limit": 12,
           "min_score": 60,
           "profile": "tech-news"
         },
         {
-          "subreddit": "LocalLLaMA",
+          "subreddit": "MachineLearning",
           "enabled": true,
           "sort": "hot",
           "time_filter": "day",
@@ -144,7 +174,10 @@
         }
       ],
       "users": [],
-      "fetch_comments": 10
+      "fetch_comments": 8
+    },
+    "twitter": {
+      "enabled": false
     },
     "telegram": {
       "enabled": true,
@@ -153,7 +186,10 @@
           "channel": "zaihuapd",
           "enabled": true,
           "fetch_limit": 20,
-          "profile": ["tech-news", "finance-news"]
+          "profile": [
+            "tech-news",
+            "finance-news"
+          ]
         }
       ]
     }
@@ -162,51 +198,57 @@
     "time_window_hours": 24
   },
   "digest": {
-    "max_items": null,
+    "max_items": 22,
+    "group_by": "category",
     "profile_order": [
       "tech-news",
-      "tech-blog",
-      "finance-news"
+      "finance-news",
+      "tech-blog"
     ],
-    "category_groups": {},
-    "default_group": "other",
-    "default_group_limit": null
-  },
-  "webhook": {
-    "enabled": true,
-    "url_env": "HORIZON_WEBHOOK_URL",
-    "delivery": "summary_and_items",
-    "overview_position": "last",
-    "platform": "feishu",
-    "layout": "collapsible",
-    "fallback_layout": "markdown",
-    "languages": [
-      "zh"
-    ],
-    "request_body": {
-      "msg_type": "interactive",
-      "card": {
-        "schema": "2.0",
-        "config": {
-          "wide_screen_mode": true
-        },
-        "header": {
-          "title": {
-            "tag": "plain_text",
-            "content": "#{message_title}"
-          },
-          "template": "blue"
-        },
-        "body": {
-          "elements": [
-            {
-              "tag": "markdown",
-              "content": "#{summary}"
-            }
-          ]
-        }
+    "category_groups": {
+      "ai": {
+        "name": "AI 前沿与开源",
+        "limit": 8,
+        "categories": [
+          "ai-news",
+          "ai-tools",
+          "github-trending",
+          "semiconductors"
+        ]
+      },
+      "hardware": {
+        "name": "数码硬件与手机",
+        "limit": 5,
+        "categories": [
+          "consumer-tech",
+          "apple-mobile",
+          "smartphones"
+        ]
+      },
+      "finance": {
+        "name": "财经商业与科技公司",
+        "limit": 5,
+        "categories": [
+          "finance",
+          "tech-business"
+        ]
+      },
+      "tools": {
+        "name": "效率工具与独立开发",
+        "limit": 4,
+        "categories": [
+          "productivity",
+          "indie-dev"
+        ]
       }
     },
-    "headers": ""
+    "default_group": "other",
+    "default_group_limit": 3
+  },
+  "webhook": {
+    "enabled": false
+  },
+  "wechat": {
+    "enabled": false
   }
 }
