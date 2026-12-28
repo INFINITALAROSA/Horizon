@@ -36,7 +36,7 @@ jobs:
 
       - name: Run Horizon
         env:
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          INFINITALAROSA: ${{ secrets.INFINITALAROSA }}
           HORIZON_WEBHOOK_URL: ${{ secrets.HORIZON_WEBHOOK_URL }}
         run: uv run horizon --hours 24
 
