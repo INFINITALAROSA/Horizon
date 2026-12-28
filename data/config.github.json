@@ -4,12 +4,12 @@
       {
         "provider": "gemini",
         "model": "gemini-3.8-flash",
-        "api_key_env": "GOOGLE_API_KEY"
+        "api_key_env": "INFINITALAROSA"
       },
       {
         "provider": "gemini",
         "model": "gemini-3.6-flash",
-        "api_key_env": "GOOGLE_API_KEY"
+        "api_key_env": "INFINITALAROSA"
       }
     ],
     "temperature": 0.3,
