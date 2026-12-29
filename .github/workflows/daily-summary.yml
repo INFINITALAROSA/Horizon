@@ -76,3 +76,67 @@ jobs:
           commit_message: "INFINITALAROSA Daily Summary: ${{ env.DATE }}"
           publish_branch: gh-pages
           enable_jekyll: true
+
+      - name: Notify iPhone via Bark
+        continue-on-error: true
+        env:
+          BARK_URL: ${{ secrets.INFINITALAROSA_BARK }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, re, time, urllib.request
+
+          raw_bark = (os.getenv("BARK_URL") or "").strip()
+          if not raw_bark:
+              print("[bark] INFINITALAROSA_BARK secret not set, skipping push.")
+              raise SystemExit(0)
+
+          # Normalize Bark endpoint (works whether user pasted base key URL or sample full URL)
+          m = re.match(r"^(https?://[^/]+/[^/?#]+)", raw_bark)
+          endpoint = m.group(1) if m else raw_bark.rstrip("/")
+
+          # Wait briefly so GitHub Pages finishes publishing before user taps notification
+          time.sleep(35)
+
+          files = sorted(glob.glob("docs/_posts/*-summary-zh.md"))
+          if files:
+              latest = files[-1]
+              base = os.path.basename(latest)
+              dm = re.match(r"^(\d{4})-(\d{2})-(\d{2})-summary-zh\.md$", base)
+              if dm:
+                  yyyy, mm, dd = dm.groups()
+                  page_url = f"https://infinitalarosa.github.io/Horizon/{yyyy}/{mm}/{dd}/summary-zh.html"
+                  date_label = f"{yyyy}-{mm}-{dd}"
+              else:
+                  page_url = "https://infinitalarosa.github.io/Horizon/"
+                  date_label = os.getenv("DATE", "")
+              text = open(latest, "r", encoding="utf-8").read()
+              titles = [
+                  re.sub(r"\s*\[[^\]]*\]\([^)]*\)", "", line.lstrip("#").strip())
+                  for line in text.splitlines()
+                  if line.startswith("### ")
+              ]
+              count = len(titles)
+              preview = "\n".join(f"{i+1}. {t}" for i, t in enumerate(titles[:3])) if titles else "点击查看今日完整精选早报"
+              title = f"INFINITALAROSA 早报 ({date_label} · {count}条)"
+          else:
+              page_url = "https://infinitalarosa.github.io/Horizon/"
+              title = "INFINITALAROSA 今日早报已更新"
+              preview = "点击打开每日精选雷达网页"
+
+          payload = json.dumps({
+              "title": title,
+              "body": preview,
+              "url": page_url,
+              "group": "INFINITALAROSA",
+              "isArchive": 1,
+          }, ensure_ascii=False).encode("utf-8")
+
+          req = urllib.request.Request(
+              endpoint,
+              data=payload,
+              headers={"Content-Type": "application/json; charset=utf-8"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print(f"[bark] Push sent: HTTP {resp.status} -> {page_url}")
+          PY
