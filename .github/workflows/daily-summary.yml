@@ -2,8 +2,8 @@ name: Daily Horizon Summary (INFINITALAROSA)
 
 on:
   schedule:
-    # UTC 23:00 = 北京时间次日 07:00（每日早间自动生成并发布）
-    - cron: '0 23 * * *'
+    # UTC 23:45 = 北京时间次日 07:45 开跑，约 5-8 分钟跑完，08:00 前后准点发布上线
+    - cron: '45 23 * * *'
   workflow_dispatch:      # 支持随时在 GitHub Actions 页面手动点 Run workflow
 
 jobs:
