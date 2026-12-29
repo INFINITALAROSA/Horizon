@@ -2,7 +2,7 @@ name: Daily Horizon Summary (INFINITALAROSA)
 
 on:
   schedule:
-    # UTC 23:45 = 北京时间次日 07:45 开跑，约 5-8 分钟跑完，08:00 前后准点发布上线
+    # UTC 23:45 = 北京时间次日 07:45 开跑，约 5-9 分钟跑完，08:00 前后准点发布上线
     - cron: '45 23 * * *'
   workflow_dispatch:      # 支持随时在 GitHub Actions 页面手动点 Run workflow
 
@@ -32,7 +32,28 @@ jobs:
         run: uv sync
 
       - name: Prepare GitHub Actions config
-        run: cp data/config.github.json data/config.json
+        run: |
+          cp data/config.github.json data/config.json
+          python3 - <<'PY'
+          import json
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+
+          today_cn = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+          with open("data/config.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+
+          if today_cn >= "2027-01-01":
+              cfg["ai"]["models"] = [
+                  {"provider": "gemini", "model": "gemini-4-hydrogen", "api_key_env": "INFINITALAROSA"},
+                  {"provider": "gemini", "model": "gemini-3.8-flash", "api_key_env": "INFINITALAROSA"},
+              ]
+              with open("data/config.json", "w", encoding="utf-8") as f:
+                  json.dump(cfg, f, ensure_ascii=False, indent=2)
+              print(f"[model-switch] {today_cn} >= 2027-01-01 -> primary=gemini-4-hydrogen, fallback=gemini-3.8-flash")
+          else:
+              print(f"[model-switch] {today_cn} < 2027-01-01 -> keep primary=gemini-3.8-flash")
+          PY
 
       - name: Run Horizon
         env:
