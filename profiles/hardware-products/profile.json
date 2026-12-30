@@ -1,0 +1,45 @@
+{
+  "id": "hardware-products",
+  "name": "Hardware & Consumer Products",
+  "display_names": {
+    "zh": "硬件与数码产品",
+    "ru": "Железо и гаджеты",
+    "ar": "الأجهزة والمنتجات الرقمية",
+    "fr": "Matériel et produits tech"
+  },
+  "match": "match.md",
+  "analysis": "analysis.md",
+  "enrichment": {
+    "prompt": "enrichment.md",
+    "blocks": [
+      {
+        "id": "summary",
+        "type": "section",
+        "tools": [],
+        "primary": true
+      },
+      {
+        "id": "background",
+        "type": "section",
+        "tools": [
+          "history_search",
+          "web_search"
+        ]
+      },
+      {
+        "id": "impact",
+        "type": "section",
+        "tools": [
+          "web_search"
+        ],
+        "optional": true
+      },
+      {
+        "id": "community_discussion",
+        "type": "section",
+        "tools": [],
+        "optional": true
+      }
+    ]
+  }
+}

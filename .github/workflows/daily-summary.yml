@@ -2,13 +2,14 @@ name: Daily Horizon Summary (INFINITALAROSA)
 
 on:
   schedule:
-    # UTC 23:45 = 北京时间次日 07:45 开跑，约 5-9 分钟跑完，08:00 前后准点发布上线
-    - cron: '45 23 * * *'
+    # UTC 00:03 = 北京时间 08:03 开跑：避开 23:45-00:00 UTC 全球丢单高峰，且 UTC 与北京时间日期完全一致，约 08:10 推送至 Telegram
+    - cron: '03 0 * * *'
   workflow_dispatch:      # 支持随时在 GitHub Actions 页面手动点 Run workflow
 
 jobs:
   daily-summary:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     env:
@@ -62,7 +63,7 @@ jobs:
         run: uv run horizon --hours 24
 
       - name: Set current date as environment variable
-        run: echo "DATE=$(date +'%Y-%m-%d')" >> $GITHUB_ENV
+        run: echo "DATE=$(TZ=Asia/Shanghai date +'%Y-%m-%d')" >> $GITHUB_ENV
 
       - name: Prepare monthly language indexes
         run: bash scripts/pages-language-index.sh --include-published
@@ -78,22 +79,37 @@ jobs:
           enable_jekyll: true
 
       - name: Notify via Telegram Bot
-        continue-on-error: true
         env:
           TG_TOKEN: ${{ secrets.INFINITALAROSA_TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.INFINITALAROSA_TG_CHAT_ID }}
         run: |
           python3 - <<'PY'
-          import glob, html, json, os, re, time, urllib.request
+          import glob, html, json, os, re, sys, time, urllib.error, urllib.request
 
           token = (os.getenv("TG_TOKEN") or "").strip()
           chat_id = (os.getenv("TG_CHAT_ID") or "").strip()
           if not token or not chat_id:
-              print("[telegram] INFINITALAROSA_TG_BOT_TOKEN or INFINITALAROSA_TG_CHAT_ID not set, skipping push.")
-              raise SystemExit(0)
+              print("[telegram] ERROR: INFINITALAROSA_TG_BOT_TOKEN or INFINITALAROSA_TG_CHAT_ID is empty.", file=sys.stderr)
+              raise SystemExit(1)
 
           # Wait briefly so GitHub Pages finishes publishing before user taps button
-          time.sleep(35)
+          time.sleep(30)
+
+          def parse_heading(raw_h3: str) -> tuple[str, str, str]:
+              m = re.match(r"^\[(.+?)\]\((https?://[^)]+)\)(.*)$", raw_h3)
+              if m:
+                  title = m.group(1).strip()
+                  url = m.group(2).strip()
+                  tail = m.group(3).strip()
+              else:
+                  title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"", raw_h3).strip()
+                  url = ""
+                  tail = ""
+              sm = re.search(r"(\d+(?:\.\d+)?)/10", tail or title)
+              score = sm.group(1) if sm else ""
+              title = re.sub(r"\s*(?:⭐|⭐️)?\s*\d+(?:\.\d+)?/10\s*$", "", title).strip()
+              title = re.sub(r"\([\`*_{}\[\]()<>#!|])", r"", title)
+              return title, url, score
 
           files = sorted(glob.glob("docs/_posts/*-summary-zh.md"))
           sections = []
@@ -118,54 +134,107 @@ jobs:
                       cur = {"name": sec, "items": []}
                       sections.append(cur)
                   elif line.startswith("### "):
-                      item = re.sub(r"\s*\[[^\]]*\]\([^)]*\)", "", line[4:].strip())
+                      title, url, score = parse_heading(line[4:].strip())
+                      if not title:
+                          continue
                       if cur is None:
                           cur = {"name": "精选资讯", "items": []}
                           sections.append(cur)
-                      cur["items"].append(item)
+                      cur["items"].append((title, url, score))
           else:
               page_url = "https://infinitalarosa.github.io/Horizon/"
               date_label = os.getenv("DATE", "")
 
           total = sum(len(s["items"]) for s in sections)
-          lines = [
-              f"<b>INFINITALAROSA 每日早报（{date_label} · {total} 条）</b>",
-              "来源：Horizon AI 雷达（30 条上限均衡精选）",
+          if total == 0:
+              print("[telegram] WARNING: 0 parsed items in latest summary; sending fallback link.")
+
+          def visible_len(html_str: str) -> int:
+              return len(html.unescape(re.sub(r"<[^>]+>", "", html_str)))
+
+          header_lines = [
+              f"<b>INFINITALAROSA 每日早报（{html.escape(date_label)} · {total} 条）</b>",
+              "来源：Horizon AI 硬件与科技雷达（50 条均衡精选）",
               "",
           ]
+
+          entry_lines = []
           idx = 1
           for sec in sections:
               if not sec["items"]:
                   continue
-              lines.append(f"<b>【{html.escape(sec['name'])}】</b>")
-              for item in sec["items"]:
-                  lines.append(f"{idx}. {html.escape(item)}")
+              entry_lines.append(f"<b>【{html.escape(sec['name'])}】</b>")
+              for title, url, score in sec["items"]:
+                  esc_title = html.escape(title)
+                  score_tag = f" ({score})" if score else ""
+                  if url:
+                      esc_url = html.escape(url, quote=True)
+                      entry_lines.append(f'{idx}. <a href="{esc_url}">{esc_title}</a>{score_tag}')
+                  else:
+                      entry_lines.append(f"{idx}. {esc_title}{score_tag}")
                   idx += 1
-              lines.append("")
+              entry_lines.append("")
 
-          body = "\n".join(lines).strip()
-          if len(body) > 3950:
-              body = body[:3920] + "\n…（点击下方按钮查看完整版）"
+          # Line-safe chunking so HTML tags never break and all 50 items are delivered cleanly
+          MAX_VISIBLE = 3500
+          MAX_RAW = 10000
+          chunks = []
+          cur_lines = list(header_lines)
+          for ln in entry_lines:
+              candidate = "
+".join(cur_lines + [ln]).strip()
+              if cur_lines and (visible_len(candidate) > MAX_VISIBLE or len(candidate) > MAX_RAW):
+                  chunks.append("
+".join(cur_lines).strip())
+                  cur_lines = [ln] if ln else []
+              else:
+                  cur_lines.append(ln)
+          if any(x.strip() for x in cur_lines):
+              chunks.append("
+".join(cur_lines).strip())
+          if not chunks:
+              chunks = ["
+".join(header_lines).strip()]
 
-          payload = json.dumps({
-              "chat_id": chat_id,
-              "text": body,
-              "parse_mode": "HTML",
-              "disable_web_page_preview": True,
-              "reply_markup": {
-                  "inline_keyboard": [[
-                      {"text": f"打开今日完整深度日报 ({total} 条)", "url": page_url},
-                      {"text": "日报首页", "url": "https://infinitalarosa.github.io/Horizon/"},
-                  ]]
-              },
-          }, ensure_ascii=False).encode("utf-8")
+          if len(chunks) > 1:
+              for i in range(len(chunks)):
+                  if i > 0:
+                      chunks[i] = f"<b>INFINITALAROSA 每日早报（续 {i + 1}/{len(chunks)}）</b>
 
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              data=payload,
-              headers={"Content-Type": "application/json; charset=utf-8"},
-              method="POST",
-          )
-          with urllib.request.urlopen(req, timeout=15) as resp:
-              print(f"[telegram] Push sent: HTTP {resp.status} -> {page_url}")
+" + chunks[i]
+
+          keyboard = {
+              "inline_keyboard": [[
+                  {"text": f"打开今日完整深度日报 ({total} 条)", "url": page_url},
+                  {"text": "日报首页", "url": "https://infinitalarosa.github.io/Horizon/"},
+              ]]
+          }
+
+          for i, chunk_text in enumerate(chunks):
+              body = {
+                  "chat_id": chat_id,
+                  "text": chunk_text,
+                  "parse_mode": "HTML",
+                  "disable_web_page_preview": True,
+              }
+              if i == len(chunks) - 1:
+                  body["reply_markup"] = keyboard
+
+              payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  data=payload,
+                  headers={"Content-Type": "application/json; charset=utf-8"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      resp_body = resp.read().decode("utf-8", errors="ignore")
+                      print(f"[telegram] Chunk {i + 1}/{len(chunks)} sent: HTTP {resp.status} (vis={visible_len(chunk_text)}, raw={len(chunk_text)}) -> {page_url}")
+              except urllib.error.HTTPError as exc:
+                  err_body = exc.read().decode("utf-8", errors="ignore")
+                  print(f"[telegram] HTTP {exc.code} on chunk {i + 1}/{len(chunks)}: {err_body}", file=sys.stderr)
+                  raise SystemExit(1)
+              if i < len(chunks) - 1:
+                  time.sleep(1)
           PY

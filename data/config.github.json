@@ -14,19 +14,23 @@
     ],
     "temperature": 0.3,
     "max_tokens": 8192,
-    "throttle_sec": 1.0,
+    "throttle_sec": 0.4,
     "languages": [
       "zh"
     ],
-    "analysis_concurrency": 3,
-    "enrichment_concurrency": 3
+    "analysis_concurrency": 5,
+    "enrichment_concurrency": 5
   },
   "processing": {
     "profiles_dir": "profiles",
     "default_profile": "tech-news",
     "profile_settings": {
+      "hardware-products": {
+        "threshold": 4.5,
+        "topic_dedup": true
+      },
       "tech-news": {
-        "threshold": 5.0,
+        "threshold": 4.8,
         "topic_dedup": true
       },
       "tech-blog": {
@@ -34,7 +38,7 @@
         "topic_dedup": false
       },
       "finance-news": {
-        "threshold": 5.0,
+        "threshold": 4.8,
         "topic_dedup": true
       }
     }
@@ -54,11 +58,89 @@
     ],
     "hackernews": {
       "enabled": true,
-      "fetch_top_stories": 30,
+      "fetch_top_stories": 35,
       "min_score": 100,
+      "category": "hackernews",
       "profile": "tech-news"
     },
     "rss": [
+      {
+        "name": "IT之家 ITHome",
+        "url": "https://www.ithome.com/rss/",
+        "enabled": true,
+        "category": "smartphones",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "GSMArena",
+        "url": "https://www.gsmarena.com/rss-news-reviews.php3",
+        "enabled": true,
+        "category": "smartphones",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "Android Authority",
+        "url": "https://www.androidauthority.com/feed/",
+        "enabled": true,
+        "category": "smartphones",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "9to5Google",
+        "url": "https://9to5google.com/feed/",
+        "enabled": true,
+        "category": "smartphones",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "MacRumors",
+        "url": "https://feeds.macrumors.com/MacRumors-All",
+        "enabled": true,
+        "category": "apple-mobile",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "9to5Mac",
+        "url": "https://9to5mac.com/feed/",
+        "enabled": true,
+        "category": "apple-mobile",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "VideoCardz",
+        "url": "https://videocardz.com/rss-feed",
+        "enabled": true,
+        "category": "pc-hardware",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "Tom's Hardware",
+        "url": "https://www.tomshardware.com/feeds/all",
+        "enabled": true,
+        "category": "pc-hardware",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "爱范儿 iFanr",
+        "url": "https://www.ifanr.com/feed",
+        "enabled": true,
+        "category": "consumer-tech",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "The Verge",
+        "url": "https://www.theverge.com/rss/index.xml",
+        "enabled": true,
+        "category": "consumer-tech",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "Product Hunt",
+        "url": "https://www.producthunt.com/feed",
+        "enabled": true,
+        "category": "product-launches",
+        "profile": "hardware-products"
+      },
       {
         "name": "Simon Willison",
         "url": "https://simonwillison.net/atom/everything/",
@@ -102,48 +184,6 @@
         "enabled": true,
         "category": "semiconductors",
         "profile": "tech-blog"
-      },
-      {
-        "name": "The Verge",
-        "url": "https://www.theverge.com/rss/index.xml",
-        "enabled": true,
-        "category": "consumer-tech",
-        "profile": "tech-news"
-      },
-      {
-        "name": "MacRumors",
-        "url": "https://feeds.macrumors.com/MacRumors-All",
-        "enabled": true,
-        "category": "apple-mobile",
-        "profile": "tech-news"
-      },
-      {
-        "name": "9to5Mac",
-        "url": "https://9to5mac.com/feed/",
-        "enabled": true,
-        "category": "apple-mobile",
-        "profile": "tech-news"
-      },
-      {
-        "name": "GSMArena",
-        "url": "https://www.gsmarena.com/rss-news-reviews.php3",
-        "enabled": true,
-        "category": "smartphones",
-        "profile": "tech-news"
-      },
-      {
-        "name": "IT之家 ITHome",
-        "url": "https://www.ithome.com/rss/",
-        "enabled": true,
-        "category": "smartphones",
-        "profile": "tech-news"
-      },
-      {
-        "name": "爱范儿 iFanr",
-        "url": "https://www.ifanr.com/feed",
-        "enabled": true,
-        "category": "consumer-tech",
-        "profile": "tech-news"
       },
       {
         "name": "CNBC Finance",
@@ -192,6 +232,7 @@
           "channel": "zaihuapd",
           "enabled": true,
           "fetch_limit": 20,
+          "category": "finance",
           "profile": "finance-news"
         }
       ]
@@ -201,43 +242,47 @@
     "time_window_hours": 24
   },
   "digest": {
-    "max_items": 30,
+    "max_items": 50,
     "group_by": "category",
     "profile_order": [
+      "hardware-products",
       "tech-news",
       "finance-news",
       "tech-blog"
     ],
     "category_groups": {
+      "hardware": {
+        "name": "硬件与数码产品",
+        "limit": 20,
+        "categories": [
+          "smartphones",
+          "apple-mobile",
+          "pc-hardware",
+          "consumer-tech",
+          "product-launches"
+        ]
+      },
       "ai": {
         "name": "AI 前沿与开源",
-        "limit": 10,
+        "limit": 14,
         "categories": [
           "ai-news",
           "ai-tools",
           "github-trending",
-          "semiconductors"
-        ]
-      },
-      "hardware": {
-        "name": "数码硬件与手机",
-        "limit": 8,
-        "categories": [
-          "consumer-tech",
-          "apple-mobile",
-          "smartphones"
+          "semiconductors",
+          "hackernews"
         ]
       },
       "finance": {
         "name": "财经商业与科技公司",
-        "limit": 6,
+        "limit": 10,
         "categories": [
           "finance",
           "tech-business"
         ]
       },
       "tools": {
-        "name": "效率工具与独立开发",
+        "name": "效率工具与深度博客",
         "limit": 6,
         "categories": [
           "productivity",
@@ -246,7 +291,7 @@
       }
     },
     "default_group": "other",
-    "default_group_limit": 4
+    "default_group_limit": 6
   },
   "webhook": {
     "enabled": false
