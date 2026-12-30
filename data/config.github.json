@@ -107,10 +107,17 @@
         "profile": "hardware-products"
       },
       {
-        "name": "VideoCardz",
-        "url": "https://videocardz.com/rss-feed",
+        "name": "XDA Developers",
+        "url": "https://www.xda-developers.com/feed/",
         "enabled": true,
         "category": "pc-hardware",
+        "profile": "hardware-products"
+      },
+      {
+        "name": "Engadget",
+        "url": "https://www.engadget.com/rss.xml",
+        "enabled": true,
+        "category": "consumer-tech",
         "profile": "hardware-products"
       },
       {
@@ -253,7 +260,7 @@
     "category_groups": {
       "hardware": {
         "name": "硬件与数码产品",
-        "limit": 20,
+        "limit": 24,
         "categories": [
           "smartphones",
           "apple-mobile",
@@ -264,7 +271,7 @@
       },
       "ai": {
         "name": "AI 前沿与开源",
-        "limit": 14,
+        "limit": 16,
         "categories": [
           "ai-news",
           "ai-tools",
