@@ -13,13 +13,13 @@
       }
     ],
     "temperature": 0.3,
-    "max_tokens": 8192,
-    "throttle_sec": 0.4,
+    "max_tokens": 32768,
+    "throttle_sec": 0.25,
     "languages": [
       "zh"
     ],
-    "analysis_concurrency": 5,
-    "enrichment_concurrency": 5
+    "analysis_concurrency": 6,
+    "enrichment_concurrency": 6
   },
   "processing": {
     "profiles_dir": "profiles",

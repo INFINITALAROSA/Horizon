@@ -3,8 +3,10 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
+import os
 from pathlib import Path
 from typing import List, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from rich.console import Console
 
@@ -22,6 +24,17 @@ from .processing import ProfileRegistry, deduplication, filtering
 from .processing.filtering import BalancedDigestResult
 from .processing.selection import DigestSelector, FilteringPipelineResult
 from .processing.tools import ToolRegistry
+
+
+def _current_digest_date() -> str:
+    """Resolve publication date using HORIZON_TIMEZONE when set, defaulting to UTC."""
+    tz_name = (os.getenv("HORIZON_TIMEZONE") or "").strip()
+    if tz_name:
+        try:
+            return datetime.now(ZoneInfo(tz_name)).date().isoformat()
+        except ZoneInfoNotFoundError:
+            pass
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 class HorizonOrchestrator:
@@ -120,7 +133,7 @@ class HorizonOrchestrator:
             published = await self.publisher.publish(
                 selected.items,
                 total_fetched=report.total_fetched,
-                date=datetime.now(timezone.utc).date().isoformat(),
+                date=_current_digest_date(),
             )
             summary.publication(published)
         except Exception as exc:

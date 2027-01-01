@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, TypeVar
 
@@ -159,13 +160,20 @@ class ContentEnricher:
 
     async def enrich_batch(self, items: list[ContentItem]) -> EnrichmentBatchResult:
         semaphore = asyncio.Semaphore(self.concurrency)
+        try:
+            item_timeout_sec = float(os.getenv("HORIZON_ENRICH_ITEM_TIMEOUT", "140.0"))
+        except ValueError:
+            item_timeout_sec = 140.0
 
         async def process(
             item: ContentItem, task_id: TaskID
         ) -> tuple[str, Optional[Exception]]:
             async with semaphore:
                 try:
-                    await self._enrich_item(item)
+                    if item_timeout_sec > 0:
+                        await asyncio.wait_for(self._enrich_item(item), timeout=item_timeout_sec)
+                    else:
+                        await self._enrich_item(item)
                 except AIProviderUnavailableError:
                     raise
                 except Exception as exc:
@@ -298,18 +306,23 @@ class ContentEnricher:
             validator=validate_tool_plan,
         )
 
-        results = []
-        for request in self._requests_to_run(plan):
-            results.append(
-                await self.tools.execute(
-                    request_id=f"tool-{len(results) + 1}",
-                    block_id=request.block_id,
-                    tool=request.tool,
-                    arguments=request.arguments,
-                    current_item=item,
-                )
+        requests_to_run = self._requests_to_run(plan)
+        if not requests_to_run:
+            return []
+        return list(
+            await gather_ai_tasks(
+                [
+                    self.tools.execute(
+                        request_id=f"tool-{idx}",
+                        block_id=request.block_id,
+                        tool=request.tool,
+                        arguments=request.arguments,
+                        current_item=item,
+                    )
+                    for idx, request in enumerate(requests_to_run, start=1)
+                ]
             )
-        return results
+        )
 
     @staticmethod
     def _requests_to_run(plan: ToolPlan) -> list[ToolRequest]:

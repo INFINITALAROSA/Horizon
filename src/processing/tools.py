@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import timezone
 import logging
 from pathlib import Path
+import threading
 from time import monotonic
 from typing import Any
 
@@ -16,6 +17,46 @@ from ..models import ContentItem
 from .history import HistorySearchTool
 
 logger = logging.getLogger(__name__)
+
+# True daemon threads avoid both asyncio default-executor starvation and ThreadPoolExecutor atexit hangs.
+_SEARCH_THREAD_SLOTS = threading.Semaphore(24)
+
+
+def _run_in_daemon_thread(loop: asyncio.AbstractEventLoop, query: str, timeout: float) -> asyncio.Future[list[dict[str, str]]]:
+    fut: asyncio.Future[list[dict[str, str]]] = loop.create_future()
+    if not _SEARCH_THREAD_SLOTS.acquire(blocking=False):
+        fut.set_exception(asyncio.TimeoutError("web_search daemon thread slots exhausted"))
+        return fut
+
+    def _deliver_result(res: list[dict[str, str]]) -> None:
+        if not fut.done():
+            fut.set_result(res)
+
+    def _deliver_exc(exc: BaseException) -> None:
+        if not fut.done():
+            fut.set_exception(exc)
+
+    def _worker() -> None:
+        try:
+            res = _search_links(query, timeout)
+            try:
+                loop.call_soon_threadsafe(_deliver_result, res)
+            except RuntimeError:
+                pass
+        except BaseException as exc:
+            try:
+                loop.call_soon_threadsafe(_deliver_exc, exc)
+            except RuntimeError:
+                pass
+        finally:
+            _SEARCH_THREAD_SLOTS.release()
+
+    try:
+        threading.Thread(target=_worker, name="horizon-ddgs", daemon=True).start()
+    except BaseException:
+        _SEARCH_THREAD_SLOTS.release()
+        raise
+    return fut
 
 
 @dataclass(frozen=True)
@@ -45,7 +86,10 @@ def _search_links(query: str, timeout: float) -> list[dict[str, str]]:
 
 class WebSearchTool:
     name = "web_search"
-    default_timeout_sec = 60.0
+    default_timeout_sec = 8.0
+
+    def __init__(self) -> None:
+        self._consecutive_timeouts = 0
 
     @staticmethod
     def validate_arguments(arguments: dict[str, Any]) -> None:
@@ -57,15 +101,29 @@ class WebSearchTool:
         self.validate_arguments(arguments)
         query = arguments["query"]
         try:
+            max_timeouts = int(os.getenv("HORIZON_WEB_SEARCH_MAX_TIMEOUTS", "6"))
+        except ValueError:
+            max_timeouts = 6
+        if max_timeouts > 0 and self._consecutive_timeouts >= max_timeouts:
+            logger.warning(
+                "web_search circuit breaker open (%d consecutive timeouts); skipping %r",
+                self._consecutive_timeouts,
+                query,
+            )
+            return []
+        try:
             timeout_sec = max(0.1, float(os.getenv("HORIZON_WEB_SEARCH_TIMEOUT", self.default_timeout_sec)))
         except ValueError:
             timeout_sec = self.default_timeout_sec
+        loop = asyncio.get_running_loop()
         try:
             raw = await asyncio.wait_for(
-                asyncio.to_thread(_search_links, query.strip(), timeout_sec),
+                _run_in_daemon_thread(loop, query.strip(), timeout_sec),
                 timeout=timeout_sec,
             )
+            self._consecutive_timeouts = 0
         except asyncio.TimeoutError:
+            self._consecutive_timeouts += 1
             logger.warning("web_search timed out after %.1fs for %r", timeout_sec, query)
             return []
         except Exception as exc:

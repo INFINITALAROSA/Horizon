@@ -2,37 +2,96 @@ name: Daily Horizon Summary (INFINITALAROSA)
 
 on:
   schedule:
-    # UTC 00:03 = 北京时间 08:03 开跑：避开 23:45-00:00 UTC 全球丢单高峰，且 UTC 与北京时间日期完全一致，约 08:10 推送至 Telegram
-    - cron: '03 0 * * *'
-  workflow_dispatch:      # 支持随时在 GitHub Actions 页面手动点 Run workflow
+    # 三档错峰幂等槽位（彻底绕开 23:45-00:30 UTC 全球午夜定时丢单/排队黑洞）：
+    # 1) 主槽位：UTC 22:17 = 北京时间 06:17（提前 1h43m 避开 UTC 午夜洪峰，晨起前送达 Telegram）
+    # 2) 补发槽：UTC 23:13 = 北京时间 07:13（若主槽位被 GitHub 吞单或失败，自动重跑补推；已送达则 2 秒幂等跳过）
+    # 3) 兜底槽：UTC 01:23 = 北京时间 09:23（跨过 UTC 午夜拥堵后的最终防漏兜底；已送达则 2 秒幂等跳过）
+    - cron: '17 22 * * *'
+    - cron: '13 23 * * *'
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '强制重新生成并推送（忽略今日已送达标记）'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+concurrency:
+  group: daily-horizon-summary-infinitalarosa
+  cancel-in-progress: false
 
 jobs:
   daily-summary:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     permissions:
       contents: write
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      TZ: Asia/Shanghai
+      HORIZON_TIMEZONE: Asia/Shanghai
+      HORIZON_WEB_SEARCH_TIMEOUT: "6"
+      HORIZON_WEB_SEARCH_MAX_TIMEOUTS: "6"
+      HORIZON_ENRICH_ITEM_TIMEOUT: "140"
+      HORIZON_GEMINI_THINKING_LEVEL: "LOW"
 
     steps:
+      - name: Compute Beijing date and check delivery sentinel
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DATE_BJT="$(TZ=Asia/Shanghai date +'%Y-%m-%d')"
+          echo "DATE=${DATE_BJT}" >> "$GITHUB_ENV"
+          echo "date=${DATE_BJT}" >> "$GITHUB_OUTPUT"
+          echo "GITHUB_RUN_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
+
+          FORCE_FLAG="${{ github.event_name == 'workflow_dispatch' && github.event.inputs.force != 'false' }}"
+          if [ "$FORCE_FLAG" = "true" ]; then
+            echo "[gate] Manual workflow_dispatch (force=true) -> run unconditionally for ${DATE_BJT}."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          SENTINEL_API="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/sent/${DATE_BJT}.json?ref=gh-pages"
+          HTTP_CODE="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "$SENTINEL_API" || echo '000')"
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "[gate] Sentinel sent/${DATE_BJT}.json exists on gh-pages (HTTP 200) -> today's digest already delivered. Skipping backup slot."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "[gate] Sentinel not found (HTTP ${HTTP_CODE}) -> proceeding with run for ${DATE_BJT}."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout code
+        if: steps.gate.outputs.should_run == 'true'
         uses: actions/checkout@v6
 
       - name: Set up Python
+        if: steps.gate.outputs.should_run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install uv
+        if: steps.gate.outputs.should_run == 'true'
         uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.26"
 
       - name: Install dependencies
-        run: uv sync
+        if: steps.gate.outputs.should_run == 'true'
+        run: uv sync --locked
 
       - name: Prepare GitHub Actions config
+        if: steps.gate.outputs.should_run == 'true'
         run: |
           cp data/config.github.json data/config.json
           python3 - <<'PY'
@@ -49,26 +108,28 @@ jobs:
                   {"provider": "gemini", "model": "gemini-4-hydrogen", "api_key_env": "INFINITALAROSA"},
                   {"provider": "gemini", "model": "gemini-3.8-flash", "api_key_env": "INFINITALAROSA"},
               ]
+              cfg["ai"]["max_tokens"] = max(int(cfg["ai"].get("max_tokens", 32768)), 32768)
               with open("data/config.json", "w", encoding="utf-8") as f:
                   json.dump(cfg, f, ensure_ascii=False, indent=2)
-              print(f"[model-switch] {today_cn} >= 2027-01-01 -> primary=gemini-4-hydrogen, fallback=gemini-3.8-flash")
+              print(f"[model-switch] {today_cn} >= 2027-01-01 -> primary=gemini-4-hydrogen (thinking=LOW, max_tokens=32768), fallback=gemini-3.8-flash")
           else:
               print(f"[model-switch] {today_cn} < 2027-01-01 -> keep primary=gemini-3.8-flash")
           PY
 
       - name: Run Horizon
+        if: steps.gate.outputs.should_run == 'true'
+        timeout-minutes: 18
         env:
           INFINITALAROSA: ${{ secrets.INFINITALAROSA }}
           HORIZON_WEBHOOK_URL: ${{ secrets.HORIZON_WEBHOOK_URL }}
-        run: uv run horizon --hours 24
-
-      - name: Set current date as environment variable
-        run: echo "DATE=$(TZ=Asia/Shanghai date +'%Y-%m-%d')" >> $GITHUB_ENV
+        run: uv run --locked horizon --hours 24
 
       - name: Prepare monthly language indexes
+        if: steps.gate.outputs.should_run == 'true'
         run: bash scripts/pages-language-index.sh --include-published
 
-      - name: Deploy to GitHub Pages
+      - name: Deploy digest to GitHub Pages
+        if: steps.gate.outputs.should_run == 'true'
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -78,8 +139,29 @@ jobs:
           publish_branch: gh-pages
           enable_jekyll: true
 
-      - name: Notify via Telegram Bot
+      - name: Notify via Telegram Bot and write delivery sentinel
+        if: steps.gate.outputs.should_run == 'true'
         env:
           TG_TOKEN: ${{ secrets.INFINITALAROSA_TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.INFINITALAROSA_TG_CHAT_ID }}
-        run: python3 scripts/notify_telegram.py
+        run: python3 scripts/notify_telegram.py --sentinel-out "docs/sent/${DATE}.json"
+
+      - name: Persist delivery sentinel to gh-pages
+        if: steps.gate.outputs.should_run == 'true'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs/sent
+          destination_dir: sent
+          keep_files: true
+          commit_message: "Mark Telegram delivered: ${{ env.DATE }}"
+          publish_branch: gh-pages
+          enable_jekyll: true
+
+      - name: Alert Telegram on pipeline failure
+        if: (failure() || cancelled()) && steps.gate.outputs.should_run == 'true'
+        continue-on-error: true
+        env:
+          TG_TOKEN: ${{ secrets.INFINITALAROSA_TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.INFINITALAROSA_TG_CHAT_ID }}
+        run: python3 scripts/notify_telegram.py --failure-alert

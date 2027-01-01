@@ -13,6 +13,7 @@ feed:
 exclude:
   - ".github"
   - "node_modules"
+  - "sent"
 
 defaults:
   - scope:

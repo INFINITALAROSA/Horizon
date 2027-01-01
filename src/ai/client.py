@@ -20,6 +20,7 @@ from anthropic import (
 )
 from google import genai
 from google.genai import types
+from google.genai.errors import ClientError as GeminiClientError
 
 
 import logging
@@ -31,7 +32,8 @@ from .errors import AIProviderUnavailableError
 logger = logging.getLogger(__name__)
 
 
-_GEMINI_TIMEOUT_SECONDS = 600
+_GEMINI_TIMEOUT_SECONDS = 45
+_GEMINI_THINKING_LEVEL_PREFIXES = ("gemini-4", "gemini-helium", "gemini-3")
 _ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SECRET_PREFIXES = (
     "sk-",
@@ -453,6 +455,7 @@ class GeminiClient(AIClient):
         self.model = config.model
         self.temperature = config.temperature
         self.max_tokens = config.max_tokens
+        self._supports_temperature = True
 
     async def complete(
         self,
@@ -475,20 +478,46 @@ class GeminiClient(AIClient):
         temperature = self.temperature if temperature is None else temperature
         max_tokens = self.max_tokens if max_tokens is None else max_tokens
 
-        request = self.client.aio.models.generate_content(
-            model=self.model,
-            contents=user,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                temperature=temperature,
-                max_output_tokens=max_tokens,
-                response_mime_type="application/json"
-            )
+        thinking_level = (os.getenv("HORIZON_GEMINI_THINKING_LEVEL") or "").strip().upper()
+        thinking_cfg = (
+            types.ThinkingConfig(thinking_level=thinking_level)
+            if thinking_level and self.model.startswith(_GEMINI_THINKING_LEVEL_PREFIXES)
+            else None
         )
+
+        async def _call(include_temp: bool):
+            cfg_kwargs: Dict[str, Any] = {
+                "system_instruction": system,
+                "max_output_tokens": max_tokens,
+                "response_mime_type": "application/json",
+            }
+            if include_temp:
+                cfg_kwargs["temperature"] = temperature
+            if thinking_cfg is not None:
+                cfg_kwargs["thinking_config"] = thinking_cfg
+            request = self.client.aio.models.generate_content(
+                model=self.model,
+                contents=user,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
+            try:
+                return await asyncio.wait_for(request, _GEMINI_TIMEOUT_SECONDS)
+            except TimeoutError:
+                raise httpx.ReadTimeout(
+                    f"Gemini did not answer within {_GEMINI_TIMEOUT_SECONDS} seconds"
+                ) from None
+
         try:
-            response = await asyncio.wait_for(request, _GEMINI_TIMEOUT_SECONDS)
-        except TimeoutError:
-            raise httpx.ReadTimeout(f"Gemini did not answer within {_GEMINI_TIMEOUT_SECONDS} seconds") from None
+            response = await _call(self._supports_temperature)
+        except GeminiClientError as exc:
+            if (
+                not self._supports_temperature
+                or getattr(exc, "code", None) not in (400, 422)
+                or not _is_temperature_unsupported(str(exc))
+            ):
+                raise
+            self._supports_temperature = False
+            response = await _call(False)
         usage = getattr(response, "usage_metadata", None)
         candidates = getattr(response, "candidates", None)
         if candidates:
