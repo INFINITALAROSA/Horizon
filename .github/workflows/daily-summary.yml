@@ -37,7 +37,7 @@ jobs:
       HORIZON_WEB_SEARCH_TIMEOUT: "6"
       HORIZON_WEB_SEARCH_MAX_TIMEOUTS: "6"
       HORIZON_ENRICH_ITEM_TIMEOUT: "140"
-      HORIZON_GEMINI_THINKING_LEVEL: "LOW"
+      HORIZON_GEMINI_THINKING_LEVEL: "MINIMAL"
 
     steps:
       - name: Compute Beijing date and check delivery sentinel
@@ -94,27 +94,7 @@ jobs:
         if: steps.gate.outputs.should_run == 'true'
         run: |
           cp data/config.github.json data/config.json
-          python3 - <<'PY'
-          import json
-          from datetime import datetime
-          from zoneinfo import ZoneInfo
-
-          today_cn = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
-          with open("data/config.json", "r", encoding="utf-8") as f:
-              cfg = json.load(f)
-
-          if today_cn >= "2027-01-01":
-              cfg["ai"]["models"] = [
-                  {"provider": "gemini", "model": "gemini-4-hydrogen", "api_key_env": "INFINITALAROSA"},
-                  {"provider": "gemini", "model": "gemini-3.8-flash", "api_key_env": "INFINITALAROSA"},
-              ]
-              cfg["ai"]["max_tokens"] = max(int(cfg["ai"].get("max_tokens", 32768)), 32768)
-              with open("data/config.json", "w", encoding="utf-8") as f:
-                  json.dump(cfg, f, ensure_ascii=False, indent=2)
-              print(f"[model-switch] {today_cn} >= 2027-01-01 -> primary=gemini-4-hydrogen (thinking=LOW, max_tokens=32768), fallback=gemini-3.8-flash")
-          else:
-              print(f"[model-switch] {today_cn} < 2027-01-01 -> keep primary=gemini-3.8-flash")
-          PY
+          echo "[model-config] chain=gemini-helium(MINIMAL) -> gemini-4-hydrogen(LOW) -> gemini-3.5-flash-lite(MINIMAL), max_tokens=32768"
 
       - name: Run Horizon
         if: steps.gate.outputs.should_run == 'true'

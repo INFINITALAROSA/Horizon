@@ -181,3 +181,27 @@ def test_notify_telegram_rejects_stale_summary_and_writes_sentinel(tmp_path, mon
     sentinel_data = json.loads(sentinel_file.read_text(encoding="utf-8"))
     assert sentinel_data["date"] == "2027-01-01"
     assert sentinel_data["items"] == 1
+
+
+def test_gemini_client_minimal_thinking_kept_on_helium_and_clamped_on_hydrogen(monkeypatch):
+    monkeypatch.setenv("TEST_GEMINI_KEY", "fake-key")
+    monkeypatch.setenv("HORIZON_GEMINI_THINKING_LEVEL", "minimal")
+
+    for model_name, expected_level in (
+        ("gemini-helium", types.ThinkingLevel.MINIMAL),
+        ("gemini-3.5-flash-lite", types.ThinkingLevel.MINIMAL),
+        ("gemini-4-hydrogen", types.ThinkingLevel.LOW),
+        ("gemini-3.8-flash", types.ThinkingLevel.LOW),
+    ):
+        client = GeminiClient(
+            AIConfig(provider="gemini", model=model_name, api_key_env="TEST_GEMINI_KEY", max_tokens=32768)
+        )
+        captured = []
+
+        async def fake_gen(*, model, contents, config, _cap=captured):
+            _cap.append(config)
+            return SimpleNamespace(text='{"ok": true}', candidates=[], usage_metadata=None)
+
+        monkeypatch.setattr(client.client.aio.models, "generate_content", fake_gen)
+        assert asyncio.run(client.complete("sys", "usr")) == '{"ok": true}'
+        assert captured[0].thinking_config.thinking_level == expected_level

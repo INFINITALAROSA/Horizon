@@ -34,6 +34,14 @@ logger = logging.getLogger(__name__)
 
 _GEMINI_TIMEOUT_SECONDS = 45
 _GEMINI_THINKING_LEVEL_PREFIXES = ("gemini-4", "gemini-helium", "gemini-3")
+_GEMINI_MINIMAL_THINKING_PREFIXES = (
+    "gemini-helium",
+    "gemini-4-helium",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash",
+)
 _ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SECRET_PREFIXES = (
     "sk-",
@@ -479,6 +487,12 @@ class GeminiClient(AIClient):
         max_tokens = self.max_tokens if max_tokens is None else max_tokens
 
         thinking_level = (os.getenv("HORIZON_GEMINI_THINKING_LEVEL") or "").strip().upper()
+        if (
+            thinking_level == "MINIMAL"
+            and self.model.startswith(_GEMINI_THINKING_LEVEL_PREFIXES)
+            and not self.model.startswith(_GEMINI_MINIMAL_THINKING_PREFIXES)
+        ):
+            thinking_level = "LOW"
         thinking_cfg = (
             types.ThinkingConfig(thinking_level=thinking_level)
             if thinking_level and self.model.startswith(_GEMINI_THINKING_LEVEL_PREFIXES)
