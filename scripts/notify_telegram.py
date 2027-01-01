@@ -8,8 +8,10 @@ import glob
 import html
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 import re
+from zoneinfo import ZoneInfo
 import sys
 import time
 import urllib.error
@@ -242,12 +244,16 @@ def main(argv: list[str] | None = None) -> int:
         ]]
     }
 
+    bjt_hour = datetime.now(ZoneInfo("Asia/Shanghai")).hour
+    silent_night = bjt_hour < 7
+
     for i, chunk_text in enumerate(chunks):
         body: dict = {
             "chat_id": chat_id,
             "text": chunk_text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
+            "disable_notification": silent_night,
         }
         if i == len(chunks) - 1:
             body["reply_markup"] = keyboard

@@ -175,6 +175,7 @@ def test_notify_telegram_rejects_stale_summary_and_writes_sentinel(tmp_path, mon
     assert notify.main(["--sentinel-out", str(sentinel_file)]) == 0
     assert len(sent_payloads) == 1
     assert "2027-01-01" in sent_payloads[0]["text"]
+    assert isinstance(sent_payloads[0]["disable_notification"], bool)
     assert "财经 &amp; 科技" in sent_payloads[0]["text"]
     assert "&amp;amp;" not in sent_payloads[0]["text"]
     assert 'href="https://example.com/chip?a=1&amp;b=2"' in sent_payloads[0]["text"]
