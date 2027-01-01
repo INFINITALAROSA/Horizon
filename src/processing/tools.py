@@ -20,6 +20,37 @@ logger = logging.getLogger(__name__)
 
 # True daemon threads avoid both asyncio default-executor starvation and ThreadPoolExecutor atexit hangs.
 _SEARCH_THREAD_SLOTS = threading.Semaphore(24)
+_LOOP_SEARCH_THREADS: dict[int, set[threading.Thread]] = {}
+_LOOP_THREADS_LOCK = threading.Lock()
+
+
+def _ensure_bounded_loop_drain(loop: asyncio.AbstractEventLoop) -> set[threading.Thread]:
+    key = id(loop)
+    with _LOOP_THREADS_LOCK:
+        bucket = _LOOP_SEARCH_THREADS.get(key)
+        if bucket is not None:
+            return bucket
+        bucket = set()
+        _LOOP_SEARCH_THREADS[key] = bucket
+
+    orig_shutdown = loop.shutdown_default_executor
+
+    async def _shutdown_with_bounded_search_drain(*args: Any, **kwargs: Any) -> None:
+        try:
+            with _LOOP_THREADS_LOCK:
+                pending = list(_LOOP_SEARCH_THREADS.pop(key, ()))
+            if pending:
+                deadline = monotonic() + 0.5
+                for t in pending:
+                    rem = deadline - monotonic()
+                    if rem <= 0:
+                        break
+                    await asyncio.to_thread(t.join, rem)
+        finally:
+            await orig_shutdown(*args, **kwargs)
+
+    loop.shutdown_default_executor = _shutdown_with_bounded_search_drain  # type: ignore[method-assign]
+    return bucket
 
 
 def _run_in_daemon_thread(loop: asyncio.AbstractEventLoop, query: str, timeout: float) -> asyncio.Future[list[dict[str, str]]]:
@@ -27,6 +58,8 @@ def _run_in_daemon_thread(loop: asyncio.AbstractEventLoop, query: str, timeout: 
     if not _SEARCH_THREAD_SLOTS.acquire(blocking=False):
         fut.set_exception(asyncio.TimeoutError("web_search daemon thread slots exhausted"))
         return fut
+
+    bucket = _ensure_bounded_loop_drain(loop)
 
     def _deliver_result(res: list[dict[str, str]]) -> None:
         if not fut.done():
@@ -37,6 +70,7 @@ def _run_in_daemon_thread(loop: asyncio.AbstractEventLoop, query: str, timeout: 
             fut.set_exception(exc)
 
     def _worker() -> None:
+        me = threading.current_thread()
         try:
             res = _search_links(query, timeout)
             try:
@@ -49,11 +83,18 @@ def _run_in_daemon_thread(loop: asyncio.AbstractEventLoop, query: str, timeout: 
             except RuntimeError:
                 pass
         finally:
+            with _LOOP_THREADS_LOCK:
+                bucket.discard(me)
             _SEARCH_THREAD_SLOTS.release()
 
+    t = threading.Thread(target=_worker, name="horizon-ddgs", daemon=True)
+    with _LOOP_THREADS_LOCK:
+        bucket.add(t)
     try:
-        threading.Thread(target=_worker, name="horizon-ddgs", daemon=True).start()
+        t.start()
     except BaseException:
+        with _LOOP_THREADS_LOCK:
+            bucket.discard(t)
         _SEARCH_THREAD_SLOTS.release()
         raise
     return fut
